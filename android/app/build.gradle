@@ -1,0 +1,14 @@
+plugins { id "com.android.application" }
+def gameUrl = (project.findProperty("gameUrl") ?: "").trim()
+android {
+    namespace "com.squad.cubes"
+    compileSdk 35
+    defaultConfig {
+        applicationId "com.squad.cubes"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "0.2"
+        resValue "string", "game_url", gameUrl
+    }
+}

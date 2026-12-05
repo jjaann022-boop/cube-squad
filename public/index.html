@@ -1,0 +1,104 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>فرقة المكعبات</title><style>
+:root{color-scheme:dark;--bg:#14213d;--panel:#1f3158;--ink:#f4f7ff;--muted:#a9b8da;--gold:#ffc83d}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,sans-serif;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+[hidden]{display:none!important}
+main,section{box-sizing:border-box;height:100%}
+section{display:flex;flex-direction:column;gap:12px;align-items:center;padding:12px 16px}
+#menu,#lobby{justify-content:center;overflow:auto}
+h1{margin:0;font-size:36px;color:var(--gold)}
+button,input{font:inherit;border:0;border-radius:12px;padding:12px 20px;background:var(--panel);color:var(--ink)}
+button{touch-action:none;cursor:pointer}
+.main{background:var(--gold);color:var(--bg);font-weight:700;min-width:200px}
+input{width:120px;text-align:center;letter-spacing:4px}
+.row{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+.cube{width:44px;height:44px;border-radius:10px;position:relative;opacity:1}
+.cube::before,.cube::after{content:"";position:absolute;top:13px;width:6px;height:11px;background:var(--bg)}
+.cube::before{left:12px}.cube::after{right:12px}
+.cube.empty{opacity:.18}
+#code{font-size:44px;letter-spacing:8px;direction:ltr}
+#err{color:#ff9db0;min-height:1.4em;margin:0}
+#hint{margin:0;font-size:13px;color:var(--muted);text-align:center}
+#stage{flex:1;min-height:0;width:100%;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#win{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#14213ddd}
+#pads{direction:ltr;width:100%;display:flex;justify-content:space-between;gap:12px}
+#pads button{height:64px;min-width:72px;font-size:24px}
+#jump{flex:0 1 160px}
+</style></head><body><main>
+<section id="menu"><h1>فرقة المكعبات</h1><div class="row" id="show"></div>
+<button class="main" id="create">اعمل غرفة</button>
+<div class="row"><input id="joinCode" inputmode="numeric" maxlength="4" placeholder="الرمز" aria-label="رمز الغرفة"><button id="join">ادخل</button></div></section>
+<section id="lobby" hidden><p>ابعت هالرمز لرفقاتك</p><strong id="code"></strong><div class="row" id="seats"></div><p id="you"></p>
+<button class="main" id="start">ابدأ اللعب</button><button class="back">خروج</button></section>
+<section id="play" hidden><div class="row"><span id="title"></span><button id="restart">↺</button><button class="back">خروج</button></div><p id="hint"></p>
+<div id="stage"><canvas id="c" width="1280" height="720"></canvas><div id="win" hidden><strong id="winText"></strong><button class="main" id="next">المرحلة التالية</button></div></div>
+<div id="pads"><div class="row"><button data-k="l" aria-label="يسار">◀</button><button data-k="r" aria-label="يمين">▶</button></div><button id="jump" data-k="j">قفز</button></div></section>
+<p id="err" style="position:fixed;bottom:90px;left:0;right:0;text-align:center;pointer-events:none"></p>
+</main><script>
+const COL=['#ff6b8b','#35d6c4','#b18cff','#9be15d'],NAMES=['الوردي','الفيروزي','البنفسجي','الأخضر'];
+const $=id=>document.getElementById(id);
+const cube=(col,empty)=>{const d=document.createElement('div');d.className='cube'+(empty?' empty':'');d.style.background=col;return d};
+COL.forEach(c=>$('show').append(cube(c)));
+let ws,me=0,levels=[],state=null;
+const input={l:0,r:0,j:0};
+const show=id=>['menu','lobby','play'].forEach(s=>$(s).hidden=s!==id);
+const send=m=>{if(ws&&ws.readyState===1)ws.send(JSON.stringify(m))};
+const error=t=>{$('err').textContent=t;clearTimeout(error.t);error.t=setTimeout(()=>$('err').textContent='',3000)};
+function connect(first){
+ if(ws&&ws.readyState<2)return send(first);
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+ ws.onopen=()=>send(first);
+ ws.onclose=()=>{show('menu');error('انقطع الاتصال')};
+ ws.onmessage=e=>{
+  const m=JSON.parse(e.data);
+  if(m.type==='error')error(m.text);
+  if(m.type==='lobby'){
+   me=m.you;levels=m.levels;$('code').textContent=m.code;
+   $('seats').replaceChildren(...COL.map((c,i)=>cube(c,!m.players[i])));
+   $('you').textContent='إنت المكعب '+NAMES[me];$('you').style.color=$('jump').style.background=COL[me];$('jump').style.color='#14213d';
+   state=null;show('lobby');
+  }
+  if(m.type==='state'){state=m;if($('play').hidden)show('play');draw()}
+ };
+}
+$('create').onclick=()=>connect({type:'create'});
+$('join').onclick=()=>connect({type:'join',code:$('joinCode').value.trim()});
+$('start').onclick=()=>send({type:'start'});
+$('restart').onclick=()=>send({type:'restart'});
+$('next').onclick=()=>send({type:'next'});
+document.querySelectorAll('.back').forEach(b=>b.onclick=()=>{ws.onclose=null;ws.close();ws=null;show('menu')});
+function set(k,v){if(input[k]===v)return;input[k]=v;send({type:'input',...input})}
+document.querySelectorAll('[data-k]').forEach(b=>{
+ b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);set(b.dataset.k,1)});
+ ['pointerup','pointercancel','lostpointercapture'].forEach(t=>b.addEventListener(t,()=>set(b.dataset.k,0)));
+ b.addEventListener('contextmenu',e=>e.preventDefault());
+});
+const KEYS={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'j'};
+['keydown','keyup'].forEach(t=>addEventListener(t,e=>{if(KEYS[e.code])set(KEYS[e.code],t==='keydown'?1:0)}));
+const release=()=>['l','r','j'].forEach(k=>set(k,0));
+addEventListener('blur',release);document.addEventListener('visibilitychange',release);
+setInterval(()=>send({type:'ping'}),10000);
+const g=$('c').getContext('2d');
+const rect=(x,y,w,h,color,rad=4)=>{g.fillStyle=color;g.beginPath();g.roundRect(x,y,w,h,rad);g.fill()};
+const CH=['#ffc83d','#ff8a3d'];
+function draw(){
+ const s=state,L=levels[s.n];
+ $('title').textContent=(s.n+1)+' / '+levels.length+' · '+L.name;$('hint').textContent=L.hint;
+ $('win').hidden=!s.won;$('winText').textContent=s.n===levels.length-1?'خلّصتوا كل المراحل!':'عاش! نجحتوا سوا';
+ g.setTransform(2,0,0,2,0,0);rect(0,0,640,360,'#1b2b4f',0);
+ L.solid.forEach(o=>{rect(o.x,o.y,o.w,o.h,'#5b72ac',3);rect(o.x,o.y,o.w,5,'#9db1e6',2)});
+ const block=(o,solid)=>{if(solid)rect(o.x,o.y,o.w,o.h,CH[o.ch]);else{g.strokeStyle=CH[o.ch];g.strokeRect(o.x,o.y,o.w,o.h)}};
+ (L.toggles||[]).forEach((o,i)=>block(o,s.t[i]));
+ (L.gates||[]).forEach((o,i)=>block(o,!s.g[i]));
+ (L.buttons||[]).forEach(([x,y,ch],i)=>rect(x-18,y-(s.down[i]?3:7),36,s.down[i]?3:7,CH[ch||0],2));
+ (L.spikes||[]).forEach(o=>{g.fillStyle='#e8ecf8';for(let x=o.x;x<o.x+o.w;x+=10){g.beginPath();g.moveTo(x,o.y+o.h);g.lineTo(x+5,o.y);g.lineTo(x+10,o.y+o.h);g.fill()}});
+ const[dx,dy]=L.door;rect(dx,dy,36,48,s.key?'#ffc83d':'#0c1429',6);rect(dx+5,dy+5,26,43,s.key?'#fff1c2':'#3a4a75');
+ if(!s.key){const[x,y]=L.key;g.strokeStyle=g.fillStyle='#ffc83d';g.lineWidth=4;g.beginPath();g.arc(x-5,y,6,0,7);g.stroke();g.fillRect(x,y-2,14,4);g.fillRect(x+9,y,4,7);g.lineWidth=1}
+ if(s.box){const[x,y]=s.box;rect(x,y,56,56,'#c98b52',5);g.fillStyle='#14213d';g.font='bold 22px system-ui';g.textAlign='center';g.fillText('2',x+28,y+36)}
+ s.ps.forEach(([x,y,f,done],i)=>{if(done)return;rect(x,y,28,28,COL[i],7);g.fillStyle='#14213d';g.fillRect(x+7+f*3,y+8,4,7);g.fillRect(x+17+f*3,y+8,4,7);
+  if(i===me){g.beginPath();g.fillStyle='#fff';g.moveTo(x+9,y-9);g.lineTo(x+19,y-9);g.lineTo(x+14,y-3);g.fill()}});
+}
+</script></body></html>
